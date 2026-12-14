@@ -243,3 +243,27 @@ def test_a_search_gives_each_documents_best_passage_only_unless_asked(tmp_path: 
     assert [p.path for p in once] == ["docs/a.md", "docs/b.md"]
     every = asyncio.run(index.search("invoices", mode=Mode.KEYWORD, per_document=0))
     assert sorted(p.path for p in every) == ["docs/a.md", "docs/a.md", "docs/b.md"]
+
+
+def test_a_document_past_the_first_fifty_passages_still_reaches_the_results(tmp_path: Path):
+    """BUG-000048-7TE7wuaB: three documents of twenty passages each, all matching better than the rule, filled a
+    candidate pool of 50, so the rule never reached the fusion and a search returned three documents, not four."""
+    out = tmp_path / "b"
+    rows = [(f"c{d}{n:02}", f"docs/record-{d}.md", f"Invoices {d}", f"Invoices {n}", "Invoices, invoices, invoices.")
+            for d in range(3) for n in range(20)]  # fmt: skip
+    rows.append(("rule", "docs/rule.md", "Approval", "", "Every invoice is approved twice."))
+    (out / "docs").mkdir(parents=True)
+    for path, title in {(p, t) for _, p, t, _, _ in rows}:
+        (out / path).write_text(f"---\ntitle: {title}\nclassification: Public\n---\n\ninvoices\n")
+    (out / "chunks.jsonl").write_text("".join(json.dumps({"id": i, "path": p, "title": t, "heading": h, "text": x,
+        "classification": "Public", "source": None, "url": None}) + "\n" for i, p, t, h, x in rows))  # fmt: skip
+    vectors = pa.array([[1.0]] * len(rows), pa.list_(pa.float32(), 1))
+    pq.write_table(pa.table({"id": [r[0] for r in rows], "vector": vectors}), out / "vectors.parquet")
+    (out / "manifest.json").write_text(json.dumps({"target": "vector-database", "embedding": {"dimensions": 1}}))
+
+    async def flat(question: str) -> list[float]:
+        return [1.0]
+
+    for mode in (Mode.KEYWORD, Mode.HYBRID):
+        passages = asyncio.run(BuildIndex(out).search("invoices", mode=mode, embed=flat))
+        assert "docs/rule.md" in [p.path for p in passages], mode

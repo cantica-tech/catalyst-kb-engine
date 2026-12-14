@@ -19,8 +19,11 @@ from catalyst_kb_engine.build.folders import BuildError, _split
 
 RRF_K = 60
 """Reciprocal rank fusion's constant: a passage scores the sum of 1 / (60 + its rank) in each ranking."""
-CANDIDATES = 50
-"""How many passages each ranking contributes to the fusion."""
+CANDIDATES = 1000
+"""How many passages each ranking contributes to the fusion, before each document is cut to its best passages: 50
+was 0.3% of catalyst-docs' realm 0.2.2 (17148 chunks), where a few documents' many passages filled it and the answer
+never reached the fusion; 1000 raised its hybrid recall at 10 from 0.788 to 0.827, 0.2.1's unchanged
+(BUG-000048-7TE7wuaB)."""
 PER_DOCUMENT = 1
 """How many passages of one document a search returns: its best only, so k passages are k documents; measured on
 catalyst-docs' realm against 2 and every passage, the best hybrid recall (REQ-000016-7TE7wuaB)."""
