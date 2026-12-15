@@ -70,6 +70,18 @@ def test_the_build_is_readable_without_catalyst(repo, tmp_path):  # noqa: F811
     assert {c["classification"] for c in chunks} == {"Internal"} and (out / "docs").is_dir()
 
 
+def test_a_vector_build_carries_one_title_vector_per_document(repo, tmp_path):  # noqa: F811
+    out = tmp_path / "out"
+    result = asyncio.run(build_vectors(repo, out, INFO, EmbeddingPolicy("Local only", local=LOCAL), max_tokens=50))
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["titles"] == {"input": "title"} and "titles.parquet" in manifest["files"]
+    chunks = [json.loads(line) for line in (out / "chunks.jsonl").read_text(encoding="utf-8").splitlines()]
+    table = pq.read_table(out / "titles.parquet")
+    assert table.column("path").to_pylist() == list(dict.fromkeys(c["path"] for c in chunks))
+    assert result.titles == table.num_rows == result.documents + result.pointers
+    assert all(len(v) == 8 for v in table.column("vector").to_pylist())
+
+
 def test_a_vector_build_is_recorded_with_its_model(repo, tmp_path):  # noqa: F811
     result = asyncio.run(build_vectors(repo, tmp_path / "out", INFO, EmbeddingPolicy("Local only", local=LOCAL)))
     cli = FakeCatalyst(tmp_path)

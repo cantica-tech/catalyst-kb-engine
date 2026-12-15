@@ -257,6 +257,7 @@ def _build_vectors(args: argparse.Namespace) -> int:
         "embedding": result.embedding,
         **({"incremental": result.incremental} if result.incremental is not None else {}),
         **({"search_weights": result.search_weights} if result.search_weights else {}),
+        "titles": result.titles,
     }
     if args.record:
         location = args.location or str(Path(args.out).resolve())

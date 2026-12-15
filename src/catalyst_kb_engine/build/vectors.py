@@ -7,7 +7,8 @@ chunks, and one unit-length vector per chunk from one embedding model, chosen wi
 ├── README.md         what it is and how to load it
 ├── index.md, docs/   the documents, as the folders build
 ├── chunks.jsonl      id, path, title, heading, text, classification, source, url
-└── vectors.parquet   id, vector (float32, the manifest's dimensions), in chunks.jsonl's order
+├── vectors.parquet   id, vector (float32, the manifest's dimensions), in chunks.jsonl's order
+└── titles.parquet    path, vector: each document's title, in chunks.jsonl's document order (KBM `kbm-OUTPUT-000002`)
 ```
 """
 
@@ -37,6 +38,9 @@ from catalyst_kb_engine.models import Classification
 BATCH = 64
 OLLAMA_URL = "http://localhost:11434/v1"
 """Where an `ollama:` model is reached when `OLLAMA_BASE_URL` names nowhere else: Ollama's own default address."""
+TITLE_INPUT = "title"
+"""What a document's title vector was embedded as (the manifest's `titles.input`): its title alone, after the build's
+document prefix (`kbm-OUTPUT-000002`, `eng-SEARCH-000005`)."""
 EmbedInput = Literal["text", "context"]
 """What a chunk's embedding input is: its text alone, or `context`, its document's title and heading before it."""
 
@@ -101,6 +105,8 @@ class VectorsBuild(FoldersBuild):
     """With a previous build: which one, and how many chunks were reused and embedded."""
     search_weights: dict[str, float] | None = None
     """The knowledge base's `Search weights` the build records for its searches (`eng-SEARCH-000004`), if any."""
+    titles: int = 0
+    """How many document titles were embedded into `titles.parquet` (`eng-SEARCH-000005`)."""
 
 
 def _unit(vector: list[float]) -> list[float]:
@@ -122,15 +128,13 @@ async def _embed(model: EmbeddingModel, texts: list[str]) -> list[list[float]]:
     return vectors
 
 
-def _parquet(ids: list[str], vectors: list[list[float]], dimensions: int) -> bytes:
+def _parquet(ids: list[str], vectors: list[list[float]], dimensions: int, key: str = "id") -> bytes:
     try:
         import pyarrow as pa
         import pyarrow.parquet as pq
     except ImportError as err:  # pragma: no cover - the `vectors` extra
         raise BuildError("the vector build needs pyarrow: install catalyst-kb-engine[vectors]") from err
-    table = pa.table(
-        {"id": pa.array(ids, pa.string()), "vector": pa.array(vectors, pa.list_(pa.float32(), dimensions))}
-    )
+    table = pa.table({key: pa.array(ids, pa.string()), "vector": pa.array(vectors, pa.list_(pa.float32(), dimensions))})
     sink = io.BytesIO()
     pq.write_table(table, sink)
     return sink.getvalue()
@@ -152,7 +156,8 @@ async def build_vectors(
 ) -> VectorsBuild:
     """Write the vector database build of `repo` into `out` (new or empty); nothing is written if it is refused.
     `search_weights`, the knowledge base's (`catalyst_kb_engine.weights.parse`), go into the manifest as
-    `search.weights`, for every search of the build to use; none, and the manifest has no `search`."""
+    `search.weights`, for every search of the build to use; none, and the manifest has no `search`. Each document's
+    title is embedded too, with the same model and prefix, into `titles.parquet` (`kbm-OUTPUT-000002`)."""
     refuse_written(out)
     selection = select(repo, info)
     chunks: list[Chunk] = []
@@ -164,15 +169,20 @@ async def build_vectors(
         )  # fmt: skip
     model = policy.choose(chunks)
     texts = [document_prefix + embed_input(c, embedding_input) for c in chunks]
+    titles = {c.path: document_prefix + c.title for c in chunks}  # one per document, in chunks.jsonl's order
     known, incremental = _previous(previous, model, embedding_input, document_prefix)
-    missing = [t for t in dict.fromkeys(texts) if _key(t) not in known]
+    missing = [t for t in dict.fromkeys([*texts, *titles.values()]) if _key(t) not in known]
     embedded = dict(zip(missing, await _embed(model, missing), strict=True)) if missing else {}
     vectors = [embedded[t] if t in embedded else known[_key(t)] for t in texts]
     dimensions = len(vectors[0]) if vectors else 0
     if any(len(v) != dimensions for v in vectors):
         raise BuildError("the previous build's vectors and this build's differ in dimensions, so nothing is built")
+    title_vectors = [embedded[t] if t in embedded else known[_key(t)] for t in titles.values()]
+    if any(len(v) != dimensions for v in title_vectors):
+        raise BuildError("the previous build's vectors and this build's differ in dimensions, so nothing is built")
     if incremental is not None:
-        incremental |= {"reused": len(texts) - sum(t in embedded for t in texts), "embedded": len(missing)}
+        new_chunks = len(set(texts) & embedded.keys())
+        incremental |= {"reused": len(texts) - sum(t in embedded for t in texts), "embedded": new_chunks}
     embedding = {
         "model": model.name, "dimensions": dimensions, "where": model.where, "normalized": True, "distance": "cosine",
         "input": embedding_input, "document_prefix": document_prefix, "query_prefix": query_prefix,
@@ -187,10 +197,12 @@ async def build_vectors(
         embedding=embedding,
         incremental=incremental,
         search_weights=search_weights or None,
+        titles=len(titles),
     )
     staged = stage_documents(selection, info)
     staged["chunks.jsonl"] = "".join(json.dumps(c.record(), ensure_ascii=False) + "\n" for c in chunks).encode()
     staged["vectors.parquet"] = _parquet([c.id for c in chunks], vectors, dimensions)
+    staged["titles.parquet"] = _parquet(list(titles), title_vectors, dimensions, key="path")
     staged["README.md"] = _readme(info, result, max_tokens, overlap).encode("utf-8")
     manifest = write_build(
         out, staged, info, selection,
@@ -199,6 +211,7 @@ async def build_vectors(
         chunking={"max_tokens": max_tokens, "overlap": overlap, "by": "heading"},
         **({"incremental": incremental} if incremental is not None else {}),
         **({"search": {"weights": dict(search_weights)}} if search_weights else {}),
+        titles={"input": TITLE_INPUT},
         counts={"documents": result.documents, "pointers": result.pointers, "chunks": len(chunks),
                 "left_out": result.left_out},
     )  # fmt: skip
@@ -213,8 +226,9 @@ def _key(text: str) -> str:
 def _previous(
     previous: Path | None, model: EmbeddingModel, embedding_input: EmbedInput, document_prefix: str
 ) -> tuple[dict[str, list[float]], dict[str, Any] | None]:
-    """The previous build's vectors by the hash of their exact embedding input (`eng-OUTPUT-000004`), and the
-    manifest's `incremental` record; none reused when the previous build embedded otherwise."""
+    """The previous build's vectors by the hash of their exact embedding input (`eng-OUTPUT-000004`), its title
+    vectors among them when it has them, and the manifest's `incremental` record; none reused when the previous build
+    embedded otherwise."""
     if previous is None:
         return {}, None
     manifest = json.loads((previous / "manifest.json").read_text(encoding="utf-8"))
@@ -233,6 +247,12 @@ def _previous(
     for row in rows:
         text = document_prefix + embed_input(Chunk(**row), embedding_input)
         known[_key(text)] = [float(x) for x in by_id[row["id"]]]
+    if (manifest.get("titles") or {}).get("input") == TITLE_INPUT and (previous / "titles.parquet").is_file():
+        titles = {row["path"]: row["title"] for row in rows}
+        table = pq.read_table(previous / "titles.parquet")
+        for path, vector in zip(table.column("path").to_pylist(), table.column("vector").to_pylist(), strict=True):
+            if path in titles:
+                known[_key(document_prefix + titles[path])] = [float(x) for x in vector]
     return known, record
 
 
@@ -255,6 +275,8 @@ account, network or model: UTF-8 markdown, JSON Lines and Apache Parquet.
 - `chunks.jsonl`: one chunk a line (`id`, `path`, `title`, `heading`, `text`, `classification`, `source`, `url`).
 - `vectors.parquet`: `id` and `vector`, in the same order. Any vector store loads it (FAISS, LanceDB, pgvector,
   Chroma); with pyarrow: `pyarrow.parquet.read_table("vectors.parquet")`.
+- `titles.parquet`: `path` and `vector`, one row per document ({result.titles}), its title embedded as
+  `embedding.document_prefix` followed by its `title` alone; for ranking documents by what their titles say.
 - Query with the same embedding model, normalized, each question prefixed with the manifest's
   `embedding.query_prefix`; or re-embed `chunks.jsonl` (or `docs/`) with your own model. Each chunk was embedded as
   `embedding.document_prefix` followed by {_input_said(e)}.
