@@ -25,7 +25,7 @@ catalyst-kb-engine build-folders <kb repo> builds/1.0.0 --kb KB-… --version 1.
 catalyst-kb-engine build-vectors <kb repo> builds/1.0.0 --kb KB-… --version 1.0.0 --floor Internal \
     --local-model ollama:nomic-embed-text [--hosted-model openai:text-embedding-3-small --hosted-up-to Internal] \
     [--embed-input context|text] [--document-prefix "search_document: " --query-prefix "search_query: "] \
-    [--previous builds/0.9.0]
+    [--previous builds/0.9.0] [--search-weights "FR 0.7, STEP 0.7, TEST 0.7"]
 catalyst-kb-engine search "who approves an invoice?" --build builds/1.0.0 [-k 8] [--mode hybrid|keyword|vector] \
     [--per-document 1]
 catalyst-kb-engine mcp --build builds/1.0.0                                             # the same, as an MCP tool
@@ -78,10 +78,14 @@ An `ollama:` model is reached at `OLLAMA_BASE_URL`, else at Ollama's own address
 `search` reads a vector build and writes nothing. It merges keywords (SQLite FTS5) and vectors (the question embedded
 with the build's own model, from its manifest) by reciprocal rank, and keeps each document's best passage only
 (`--per-document N` keeps up to N, 0 every one). Each passage cites its document, heading,
-classification and source, and for a criterion document its entity's ID. `mcp` serves the same search over stdio,
+classification and source, and for a criterion document its entity's ID. A build made with `--search-weights`, the
+knowledge base's `Search weights` (`<PREFIX> <weight>` pairs, each from 0 to 1), records them in its manifest
+(`search.weights`): a hybrid search multiplies each passage's fused score by its entity type's weight before keeping
+each document's best, so derived records that repeat a rule's wording rank below it. A malformed value is refused
+before anything is read. `mcp` serves the same search over stdio,
 for an agent on the machine that keeps the build. `evaluate` runs an evaluation set (YAML: `questions`, each with an
 `id`, a `question` and `expect`, the entity IDs or document paths a good answer cites) in every mode. It reports
-recall at k and mean reciprocal rank, and names only the missed questions' IDs. `--record` writes the score into the
+recall at k and mean reciprocal rank, the search weights it searched with, and names only the missed questions' IDs. `--record` writes the score into the
 build's `KBUILD-` `Verification`. An evaluation set drawn from private sources is private: keep it in the knowledge
 base's criterion.
 
