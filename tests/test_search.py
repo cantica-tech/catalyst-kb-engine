@@ -180,13 +180,13 @@ def test_a_build_records_and_embeds_its_input_and_prefixes(tmp_path: Path, monke
     local = EmbeddingModel(TestEmbeddingModel(dimensions=2), "local-test", "local")
     policy = EmbeddingPolicy("Local only", local=local)
     asyncio.run(build_vectors(repo, tmp_path / "out", info, policy, document_prefix="doc: ", query_prefix="q: "))
-    assert embedded == ["doc: Assent before push\n\nAsk first."]
+    assert embedded == ["doc: Assent before push\n\nAsk first.", "doc: Assent before push"]  # the chunk, the title
     manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
     recorded = {k: manifest["embedding"][k] for k in ("input", "document_prefix", "query_prefix")}
     assert recorded == {"input": "context", "document_prefix": "doc: ", "query_prefix": "q: "}
     embedded.clear()
     asyncio.run(build_vectors(repo, tmp_path / "plain", info, policy, embedding_input="text"))
-    assert embedded == ["Ask first."]
+    assert embedded == ["Ask first.", "Assent before push"]
 
 
 def test_a_search_embeds_the_question_with_the_builds_query_prefix(build: Path):

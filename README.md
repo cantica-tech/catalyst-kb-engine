@@ -68,9 +68,11 @@ Builds can be incremental. `read-sources --previous <staging>` re-views, in each
 only the entities a journal entry since the previous read names or touched, the new ones, and what they cite. Every
 other document is carried over; repositories are always re-read. `build-vectors --previous <build>` reuses a chunk's
 vector when its exact embedding input was embedded by that build with the same model, input and prefix, and embeds
-the rest. Its manifest's `incremental` counts both. By default a chunk is embedded with its document's title and
+the rest, and reuses a document's title vector when its title is unchanged. Its manifest's `incremental` counts both
+for chunks. By default a chunk is embedded with its document's title and
 heading before its text (`--embed-input context`). The manifest records that, and any prefixes; `search` applies the
-build's query prefix to each question.
+build's query prefix to each question. Every vector build also embeds each document's title alone, after the document
+prefix, into `titles.parquet` (`path`, `vector`), and its manifest says so (`"titles": {"input": "title"}`).
 
 An `ollama:` model is reached at `OLLAMA_BASE_URL`, else at Ollama's own address, `http://localhost:11434/v1`: by
 `build-vectors`, and by `search`, `mcp` and `serve` for a build embedded with one.
@@ -82,10 +84,12 @@ classification and source, and for a criterion document its entity's ID. A build
 knowledge base's `Search weights` (`<PREFIX> <weight>` pairs, each from 0 to 1), records them in its manifest
 (`search.weights`): a hybrid search multiplies each passage's fused score by its entity type's weight before keeping
 each document's best, so derived records that repeat a rule's wording rank below it. A malformed value is refused
-before anything is read. `mcp` serves the same search over stdio,
+before anything is read. A build that carries title vectors adds a third ranking to a hybrid search: documents by
+their title's cosine with the question, each adding to its first passage at half the weight of the other two
+(`TITLE_WEIGHT`), so a rule whose title states the answer rises; a build without them is searched as before. `mcp` serves the same search over stdio,
 for an agent on the machine that keeps the build. `evaluate` runs an evaluation set (YAML: `questions`, each with an
 `id`, a `question` and `expect`, the entity IDs or document paths a good answer cites) in every mode. It reports
-recall at k and mean reciprocal rank, the search weights it searched with, and names only the missed questions' IDs. `--record` writes the score into the
+recall at k and mean reciprocal rank, the search weights and title ranking it searched with, and names only the missed questions' IDs. `--record` writes the score into the
 build's `KBUILD-` `Verification`. An evaluation set drawn from private sources is private: keep it in the knowledge
 base's criterion.
 

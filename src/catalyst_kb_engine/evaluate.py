@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from catalyst_kb_engine.search import BuildIndex, Embed, Mode, Passage, query_embedder
+from catalyst_kb_engine.search import TITLE_WEIGHT, BuildIndex, Embed, Mode, Passage, query_embedder
 
 
 def _normal(path: str) -> str:
@@ -44,6 +44,8 @@ async def evaluate(
     result: dict[str, Any] = {"k": k, "questions": len(questions), "modes": {}}
     if index.weights:
         result["search_weights"] = dict(index.weights)  # what the hybrid scores were searched with
+    if index.title_vectors is not None:
+        result["title_ranking"] = {"documents": len(index.titles), "weight": TITLE_WEIGHT}  # eng-SEARCH-000005
     for mode in modes:
         ranks: list[int | None] = []
         misses = []
@@ -75,4 +77,10 @@ def verification(score: dict[str, Any], questions_file: str) -> str:
     if score.get("search_weights"):
         named = ", ".join(f"`{t}` {w}" for t, w in score["search_weights"].items())
         lines += ["", f"The hybrid search weighed {named} (the knowledge base's search weights)."]
+    if score.get("title_ranking"):
+        t = score["title_ranking"]
+        lines += [
+            "",
+            f"The hybrid search also ranked the build's {t['documents']} document titles, at weight {t['weight']}.",
+        ]
     return "\n".join(lines)
