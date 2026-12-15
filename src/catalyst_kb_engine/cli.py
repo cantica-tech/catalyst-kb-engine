@@ -225,8 +225,10 @@ def _build_folders(args: argparse.Namespace) -> int:
 
 
 def _build_vectors(args: argparse.Namespace) -> int:
+    from catalyst_kb_engine import weights
     from catalyst_kb_engine.build.vectors import EmbeddingModel, EmbeddingPolicy, build_vectors
 
+    search_weights = weights.parse(args.search_weights)  # refused before anything is read or embedded
     info = BuildInfo(
         knowledge_base=args.kb,
         build=args.build,
@@ -242,7 +244,8 @@ def _build_vectors(args: argparse.Namespace) -> int:
     result = asyncio.run(
         build_vectors(Path(args.repository), Path(args.out), info, policy, max_tokens=args.max_tokens,
                       overlap=args.overlap, embedding_input=args.embed_input, document_prefix=args.document_prefix,
-                      query_prefix=args.query_prefix, previous=Path(args.previous) if args.previous else None)
+                      query_prefix=args.query_prefix, previous=Path(args.previous) if args.previous else None,
+                      search_weights=search_weights)
     )  # fmt: skip
     summary = {
         "out": str(result.out),
@@ -253,6 +256,7 @@ def _build_vectors(args: argparse.Namespace) -> int:
         "left_out": result.left_out,
         "embedding": result.embedding,
         **({"incremental": result.incremental} if result.incremental is not None else {}),
+        **({"search_weights": result.search_weights} if result.search_weights else {}),
     }
     if args.record:
         location = args.location or str(Path(args.out).resolve())
@@ -346,6 +350,9 @@ def _parser() -> argparse.ArgumentParser:
     v.add_argument("--document-prefix", default="", help="before each chunk, e.g. 'search_document: ' for nomic")
     v.add_argument("--query-prefix", default="", help="recorded for searches, e.g. 'search_query: ' for nomic")
     v.add_argument("--previous", help="a previous vector build: reuse every vector whose exact input is unchanged")
+    v.add_argument("--search-weights", metavar="WEIGHTS",
+                   help="the knowledge base's Search weights, e.g. 'FR 0.7, STEP 0.7, TEST 0.7': recorded in the "
+                        "manifest; a hybrid search ranks those types' passages lower (a malformed value is refused)")  # fmt: skip
     v.add_argument("--max-tokens", type=int, default=512)
     v.add_argument("--overlap", type=int, default=64)
     v.add_argument("--build", help="the KBUILD- ID, once recorded")

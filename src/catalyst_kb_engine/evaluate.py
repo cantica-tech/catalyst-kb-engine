@@ -42,6 +42,8 @@ async def evaluate(
         return cache[question]
 
     result: dict[str, Any] = {"k": k, "questions": len(questions), "modes": {}}
+    if index.weights:
+        result["search_weights"] = dict(index.weights)  # what the hybrid scores were searched with
     for mode in modes:
         ranks: list[int | None] = []
         misses = []
@@ -70,4 +72,7 @@ def verification(score: dict[str, Any], questions_file: str) -> str:
     ]
     for mode, s in score["modes"].items():
         lines.append(f"| {mode} | {s['recall_at_k']} | {s['mrr']} | {len(s['misses'])} |")
+    if score.get("search_weights"):
+        named = ", ".join(f"`{t}` {w}" for t, w in score["search_weights"].items())
+        lines += ["", f"The hybrid search weighed {named} (the knowledge base's search weights)."]
     return "\n".join(lines)

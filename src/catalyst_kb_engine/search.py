@@ -15,6 +15,7 @@ from typing import Any
 
 import yaml
 
+from catalyst_kb_engine import weights as search_weights
 from catalyst_kb_engine.build.folders import BuildError, _split
 
 RRF_K = 60
@@ -77,6 +78,8 @@ class BuildIndex:
         if self.manifest.get("target") != "vector-database":
             raise BuildError(f"{build} is a {self.manifest.get('target')} build; search needs a vector database")
         self.build = build
+        self.weights = search_weights.from_manifest(self.manifest)
+        """The entity types the knowledge base weighs down, as the build records them (`eng-SEARCH-000004`)."""
         self.chunks = [json.loads(line) for line in (build / "chunks.jsonl").read_text(encoding="utf-8").splitlines()]
         self.meta = {c["path"]: self._front(build / c["path"]) for c in self.chunks}
         self.vectors = self._vectors(build / "vectors.parquet")
@@ -168,10 +171,23 @@ class BuildIndex:
             if embed is None:
                 embed = query_embedder(self.model)
             vectors = await self.vector(question, embed)
-            ranked = vectors if mode is Mode.VECTOR else fuse(self.keyword(question), vectors)
+            ranked = vectors if mode is Mode.VECTOR else self.weigh(fuse(self.keyword(question), vectors))
         if per_document:
             ranked = self._per_document(ranked, per_document)
         return [self.passage(i, rank, score) for rank, (i, score) in enumerate(ranked[:k], start=1)]
+
+    def weigh(self, ranked: list[tuple[int, float]]) -> list[tuple[int, float]]:
+        """A fused ranking with each passage's score multiplied by its entity type's weight, ranked again; unchanged
+        when the build records none. Only the fused scores are weighed: a cosine or a keyword score may be negative
+        or unbounded, where a factor below 1 would not rank a passage lower."""
+        if not self.weights:
+            return ranked
+        weighed = [(index, score * self._weight(index)) for index, score in ranked]
+        return sorted(weighed, key=lambda item: (-item[1], item[0]))
+
+    def _weight(self, index: int) -> float:
+        entity = self.meta.get(self.chunks[index]["path"], {}).get("entity")
+        return self.weights.get(search_weights.entity_type(str(entity) if entity else None) or "", 1.0)
 
     def _per_document(self, ranked: list[tuple[int, float]], n: int) -> list[tuple[int, float]]:
         """`ranked`, keeping each document's first `n` passages."""

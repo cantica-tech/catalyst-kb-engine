@@ -99,6 +99,8 @@ class VectorsBuild(FoldersBuild):
     embedding: dict[str, Any] | None = None
     incremental: dict[str, Any] | None = None
     """With a previous build: which one, and how many chunks were reused and embedded."""
+    search_weights: dict[str, float] | None = None
+    """The knowledge base's `Search weights` the build records for its searches (`eng-SEARCH-000004`), if any."""
 
 
 def _unit(vector: list[float]) -> list[float]:
@@ -146,8 +148,11 @@ async def build_vectors(
     document_prefix: str = "",
     query_prefix: str = "",
     previous: Path | None = None,
+    search_weights: dict[str, float] | None = None,
 ) -> VectorsBuild:
-    """Write the vector database build of `repo` into `out` (new or empty); nothing is written if it is refused."""
+    """Write the vector database build of `repo` into `out` (new or empty); nothing is written if it is refused.
+    `search_weights`, the knowledge base's (`catalyst_kb_engine.weights.parse`), go into the manifest as
+    `search.weights`, for every search of the build to use; none, and the manifest has no `search`."""
     refuse_written(out)
     selection = select(repo, info)
     chunks: list[Chunk] = []
@@ -181,6 +186,7 @@ async def build_vectors(
         chunks=len(chunks),
         embedding=embedding,
         incremental=incremental,
+        search_weights=search_weights or None,
     )
     staged = stage_documents(selection, info)
     staged["chunks.jsonl"] = "".join(json.dumps(c.record(), ensure_ascii=False) + "\n" for c in chunks).encode()
@@ -192,6 +198,7 @@ async def build_vectors(
         embedding=embedding,
         chunking={"max_tokens": max_tokens, "overlap": overlap, "by": "heading"},
         **({"incremental": incremental} if incremental is not None else {}),
+        **({"search": {"weights": dict(search_weights)}} if search_weights else {}),
         counts={"documents": result.documents, "pointers": result.pointers, "chunks": len(chunks),
                 "left_out": result.left_out},
     )  # fmt: skip
