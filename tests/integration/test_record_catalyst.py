@@ -1,8 +1,9 @@
 """Onboarding and a folders build recorded in a real catalyst deployment with KBM, read back, and checked.
 
 Runs only when KB_ENGINE_IT=1. It needs catalyst: a kernel release directory (CATALYST_RELEASE, holding catalyst.pyz
-and kernel-v<x.y.z>.zip, e.g. the distribution repository's catalyst/kernel/v0.121.0), else a catalyst checkout
-(CATALYST_CHECKOUT, else ../catalyst); and the knowledge base module (KBM_MODULE, else ../catalyst-knowledge-base).
+and kernel-v<x.y.z>.zip, e.g. the distribution repository's catalyst/kernel/v0.138.1, one whose `init` takes
+`--yes`), else a catalyst checkout (CATALYST_CHECKOUT, else ../catalyst); and the knowledge base module (KBM_MODULE,
+else ../catalyst-knowledge-base).
 The deployment signs through catalyst-users' static backend, which verifies nobody and is accepted only with
 CATALYST_ALLOW_STATIC_IDENTITY=1 (the test sets it), as catalyst's own tests do: its one person is KB_ENGINE_IT_USER,
 else `git config user.name`. Everything else is in a temporary directory.
@@ -69,7 +70,7 @@ def project(tmp_path, monkeypatch) -> Path:
     cli = CatalystCLI(app)
     cli.run(
         "init", "--kernel", str(kernel), "--name", "app", "--module", "knowledge-base",
-        "--module-dir", str(KBM), "--user", _user(), "--rule-doc", "kb-rules.md:kr", "--no-runtime",
+        "--module-dir", str(KBM), "--user", _user(), "--rule-doc", "kb-rules.md:kr", "--no-runtime", "--yes",
     )  # fmt: skip
     rules = cli.criterion() / "rules"
     with (rules / "domains" / "domains.md").open("a", encoding="utf-8") as f:

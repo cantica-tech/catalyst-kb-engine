@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Coroutine
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 from pydantic_graph import GraphBuilder, StepContext
@@ -31,7 +31,6 @@ from catalyst_kb_engine.models import (
     default_document_base,
 )
 
-P = TypeVar("P", bound=BaseModel)
 log = logging.getLogger(__name__)
 
 
@@ -66,7 +65,7 @@ class Proposer(Protocol):
 
 
 class Decider(Protocol):
-    async def decide(self, question: str, proposal: P) -> P:
+    async def decide[P: BaseModel](self, question: str, proposal: P) -> P:
         """A person's decision on a proposal: the proposal itself, or what they put in its place (same type)."""
         ...
 
@@ -125,7 +124,9 @@ class AgentProposer:
     fallback: Proposer = field(default_factory=DefaultProposer)
     fell_back: list[str] = field(default_factory=list)
 
-    async def _ask(self, output_type: type[P], question: str, rules: Coroutine[Any, Any, P], **known: Any) -> P:
+    async def _ask[P: BaseModel](
+        self, output_type: type[P], question: str, rules: Coroutine[Any, Any, P], **known: Any
+    ) -> P:
         from pydantic_ai import Agent
         from pydantic_ai.exceptions import AgentRunError, ModelAPIError, UserError
 
@@ -178,14 +179,16 @@ class OnboardingDeps:
     decider: Decider
 
 
-def _earlier(value: P | None, step: str) -> P:
+def _earlier[P: BaseModel](value: P | None, step: str) -> P:
     """What an earlier step decided; the graph's edges guarantee it, so its absence is a bug."""
     if value is None:
         raise RuntimeError(f"onboarding reached {step} before its earlier steps")
     return value
 
 
-async def _decided(ctx: StepContext[OnboardingState, OnboardingDeps, Any], question: str, proposal: P) -> P:
+async def _decided[P: BaseModel](
+    ctx: StepContext[OnboardingState, OnboardingDeps, Any], question: str, proposal: P
+) -> P:
     ctx.state.asked.append(question)
     decision = await ctx.deps.decider.decide(question, proposal)
     return type(proposal).model_validate(decision.model_dump())  # a person's answer is validated like a proposal

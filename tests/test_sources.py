@@ -14,7 +14,13 @@ from catalyst_kb_engine.models import Classification, Source, SourceKind, Visibi
 from catalyst_kb_engine.record import KnowledgeBase, read_knowledge_base
 from catalyst_kb_engine.sources.criterion import read_criterion, render
 from catalyst_kb_engine.sources.stage import stage, summary
-from catalyst_kb_engine.sources.visibility import Projects, SourceError, github_repository, resolve
+from catalyst_kb_engine.sources.visibility import (
+    Projects,
+    SourceError,
+    criterion_repository,
+    github_repository,
+    resolve,
+)
 
 REQ = {
     "id": "REQ-000001-Ab3xR9pQ",
@@ -98,14 +104,36 @@ def test_a_criterion_source_has_a_criterion_location():
     assert Source(title="x", location="criterion:app").project == "app"
 
 
+FLAT = 'project_name = "app"\ncatalyst_repo_url = "git@github.com:acme/app-criterion.git"\n'
+SECTIONED = '[project]\nname = "app"\n\n[criterion]\nurl = "git@github.com:acme/app-criterion.git"\n'
+
+
 @pytest.fixture
 def projects(tmp_path: Path) -> Projects:
     app = tmp_path / "app"
     app.mkdir()
-    (app / "catalyst.toml").write_text(
-        'project_name = "app"\ncatalyst_repo_url = "git@github.com:acme/app-criterion.git"\n'
-    )
+    (app / "catalyst.toml").write_text(FLAT)
     return Projects(tmp_path)
+
+
+@pytest.mark.parametrize("toml", [FLAT, SECTIONED])
+def test_a_criterion_is_checked_against_its_repository_in_both_layouts(projects: Projects, toml: str):
+    app = projects.find("app", catalyst=True)
+    (app / "catalyst.toml").write_text(toml)
+    assert criterion_repository(app) == "acme/app-criterion"
+    public = Source(title="c", location="criterion:app", visibility=Visibility.PUBLIC)
+    hosts = _hosts(**{"acme/app-criterion": Visibility.PUBLIC})
+    assert resolve("KSOURCE-4", public, projects, hosts) is Visibility.PUBLIC
+    with pytest.raises(SourceError, match="recorded Public, but acme/app-criterion is Private"):
+        resolve("KSOURCE-4", public, projects, _hosts(**{"acme/app-criterion": Visibility.PRIVATE}))
+
+
+@pytest.mark.parametrize("toml", ['project_name = "app"\n', '[project]\nname = "app"\n', "[project]\n[criterion]\n"])
+def test_a_criterion_without_a_repository_is_private(projects: Projects, toml: str):
+    app = projects.find("app", catalyst=True)
+    (app / "catalyst.toml").write_text(toml)
+    assert criterion_repository(app) is None
+    assert resolve("KSOURCE-5", Source(title="c", location="criterion:app"), projects, _hosts()) is Visibility.PRIVATE
 
 
 def test_visibility_agrees_with_the_host(projects: Projects):

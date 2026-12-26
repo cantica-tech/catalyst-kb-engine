@@ -233,9 +233,13 @@ class Projects:
 
 
 def criterion_repository(project: Path) -> str | None:
-    """A catalyst project's criterion repository (`catalyst.toml` `catalyst_repo_url`): its path on its host."""
+    """A catalyst project's criterion repository (`catalyst.toml` `catalyst_repo_url`, or `url` of `[criterion]` in a file
+    in sections, which a `[project]` section tells): its path on its host."""
     toml = tomllib.loads((project / "catalyst.toml").read_text(encoding="utf-8"))
-    found = repository(str(toml.get("catalyst_repo_url") or ""))
+    url = toml.get("catalyst_repo_url")
+    if isinstance(toml.get("project"), dict) and isinstance(toml.get("criterion"), dict):
+        url = toml["criterion"].get("url") or url
+    found = repository(str(url or ""))
     return found.path if found else None
 
 
