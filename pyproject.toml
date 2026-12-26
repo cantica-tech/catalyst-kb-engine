@@ -7,7 +7,7 @@ license = "Apache-2.0"
 authors = [
     { name = "Olivier Steck", email = "osteck@gmail.com" }
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 dependencies = [
     "pydantic>=2.11",
     "pydantic-ai-slim>=2.61",
