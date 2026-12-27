@@ -233,13 +233,17 @@ class Projects:
 
 
 def criterion_repository(project: Path) -> str | None:
-    """A catalyst project's criterion repository (`catalyst.toml` `catalyst_repo_url`, or `url` of `[criterion]` in a file
-    in sections, which a `[project]` section tells): its path on its host."""
-    toml = tomllib.loads((project / "catalyst.toml").read_text(encoding="utf-8"))
-    url = toml.get("catalyst_repo_url")
-    if isinstance(toml.get("project"), dict) and isinstance(toml.get("criterion"), dict):
-        url = toml["criterion"].get("url") or url
-    found = repository(str(url or ""))
+    """A catalyst project's criterion repository (`url` of `catalyst.toml`'s `[criterion]`): its path on its host.
+    `SourceError` when the file is in catalyst's old layout, without sections: its criterion could be public."""
+    path = project / "catalyst.toml"
+    toml = tomllib.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(toml.get("project"), dict):
+        raise SourceError(
+            f"{path} is in catalyst's old layout, without sections, so its criterion's repository is not known: run "
+            "`catalyst migrate --apply --sections` in the project (catalyst 0.140.0 or later; sync an older one first)"
+        )
+    criterion = toml.get("criterion")
+    found = repository(str(criterion.get("url") or "")) if isinstance(criterion, dict) else None
     return found.path if found else None
 
 

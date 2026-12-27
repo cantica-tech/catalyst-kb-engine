@@ -112,14 +112,19 @@ SECTIONED = '[project]\nname = "app"\n\n[criterion]\nurl = "git@github.com:acme/
 def projects(tmp_path: Path) -> Projects:
     app = tmp_path / "app"
     app.mkdir()
-    (app / "catalyst.toml").write_text(FLAT)
+    (app / "catalyst.toml").write_text(SECTIONED)
     return Projects(tmp_path)
 
 
-@pytest.mark.parametrize("toml", [FLAT, SECTIONED])
-def test_a_criterion_is_checked_against_its_repository_in_both_layouts(projects: Projects, toml: str):
+def test_a_criterion_in_the_old_layout_is_not_read(projects: Projects):
     app = projects.find("app", catalyst=True)
-    (app / "catalyst.toml").write_text(toml)
+    (app / "catalyst.toml").write_text(FLAT)
+    with pytest.raises(SourceError, match="catalyst migrate --apply --sections"):
+        resolve("KSOURCE-4", Source(title="c", location="criterion:app"), projects, _hosts())
+
+
+def test_a_criterion_is_checked_against_its_repository(projects: Projects):
+    app = projects.find("app", catalyst=True)
     assert criterion_repository(app) == "acme/app-criterion"
     public = Source(title="c", location="criterion:app", visibility=Visibility.PUBLIC)
     hosts = _hosts(**{"acme/app-criterion": Visibility.PUBLIC})
@@ -128,7 +133,7 @@ def test_a_criterion_is_checked_against_its_repository_in_both_layouts(projects:
         resolve("KSOURCE-4", public, projects, _hosts(**{"acme/app-criterion": Visibility.PRIVATE}))
 
 
-@pytest.mark.parametrize("toml", ['project_name = "app"\n', '[project]\nname = "app"\n', "[project]\n[criterion]\n"])
+@pytest.mark.parametrize("toml", ['[project]\nname = "app"\n', "[project]\n[criterion]\n"])
 def test_a_criterion_without_a_repository_is_private(projects: Projects, toml: str):
     app = projects.find("app", catalyst=True)
     (app / "catalyst.toml").write_text(toml)
