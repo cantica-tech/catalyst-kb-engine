@@ -183,7 +183,7 @@ def test_without_previous_every_entity_is_viewed_and_the_journal_never_asked(tmp
     app = tmp_path / "app"
     app.mkdir()
     (app / "catalyst.toml").write_text(
-        'project_name = "app"\ncatalyst_repo_url = "git@github.com:acme/app-criterion.git"\n'
+        '[project]\nname = "app"\n[criterion]\nurl = "git@github.com:acme/app-criterion.git"\n'
     )
     projects = Projects(tmp_path)
     first = FakeCriterion(tmp_path)
