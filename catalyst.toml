@@ -6,10 +6,10 @@ name = "catalyst-kb-engine"
 workspace = "catalyst-fleet"
 created = "2026-10-24"
 created_by = "Olivier Steck"
-updated = "2027-01-01"
+updated = "2027-01-02"
 
 [catalyst]
-kernel = "0.144.1"
+kernel = "0.144.2"
 module = "software-engineering"
 agent = "claude-code"
 
